@@ -11,7 +11,13 @@ const (
 	RoleSuperAdmin   = "super_admin"
 	RoleCompanyAdmin = "company_admin"
 	RoleUser         = "user"
-	// RoleViewer is declared in readonly.go, next to what it means.
+
+	// RoleViewer sees what an ordinary user sees and changes nothing.
+	//
+	// These four are also the ids of the four built-in roles — see
+	// permissions.go — so an existing user's role string is already the id of
+	// their role and no migration is needed.
+	RoleViewer = "viewer"
 )
 
 // RequireSuperAdmin checks if user has super admin role
@@ -151,7 +157,7 @@ func RequireMachineRole(requiredRole string, logger *zap.Logger) gin.HandlerFunc
 				zap.String("user_machine_role", userMachineRole),
 				zap.String("required_role", requiredRole))
 			c.JSON(http.StatusForbidden, gin.H{
-				"error": "Insufficient machine permissions",
+				"error":         "Insufficient machine permissions",
 				"required_role": requiredRole,
 			})
 			c.Abort()

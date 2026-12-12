@@ -119,11 +119,13 @@ func AuthMiddleware(jwtService *services.JWTService, store *database.Store, logg
 			zap.String("role", claims.Role),
 			zap.String("source", claims.Source))
 
-		// A viewer may read and nothing else. Checked here, once, rather than
-		// per handler: see readonly.go. Every authenticated route in the
-		// product passes through this function, which is the only reason the
-		// rule can be trusted.
-		if !GuardReadOnly(c, claims.Role, logger) {
+		// What this role allows, checked here, once, rather than per handler.
+		//
+		// Every authenticated route in the product passes through this
+		// function, which is the only reason the rule can be trusted — and
+		// why a route nobody has classified is refused rather than assumed
+		// harmless. See routes.go and guard.go.
+		if !GuardPermissions(c, claims.TenantID, claims.Role, logger) {
 			return
 		}
 
@@ -205,10 +207,11 @@ func authenticateAPIKey(c *gin.Context, store *database.Store, rawKey string, lo
 		zap.String("username", user.Username),
 		zap.String("role", user.Role))
 
-	// An API key carries its owner's role, so a viewer's key is read-only too.
-	// Without this the role would be a property of the browser session rather
-	// than of the account, and the way around it would be to make a key.
-	if !GuardReadOnly(c, user.Role, logger) {
+	// An API key carries its owner's role, so a key is bounded by the same
+	// permissions the browser session is. Without this the role would be a
+	// property of the session rather than of the account, and the way around
+	// any of it would be to make a key.
+	if !GuardPermissions(c, user.TenantID, user.Role, logger) {
 		return
 	}
 

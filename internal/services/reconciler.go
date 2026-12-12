@@ -125,7 +125,7 @@ func (r *Reconciler) reconcileRealm(ctx context.Context, realmName string) error
 	}
 
 	// Create maps for efficient lookup
-	kcUserMap := make(map[string]*gocloak.User) // keycloak_id -> user
+	kcUserMap := make(map[string]*gocloak.User)  // keycloak_id -> user
 	dbUserMap := make(map[string]*database.User) // keycloak_id -> user
 
 	for _, user := range kcUsers {
@@ -223,16 +223,14 @@ func (r *Reconciler) createUserFromKeycloak(kcUser *gocloak.User, realmName stri
 		return fmt.Errorf("failed to get organization: %w", err)
 	}
 
-	// Determine role (super_admin, company_admin, user)
-	userRole := database.RoleUser
-	for _, roleName := range roleNames {
-		if roleName == database.RoleSuperAdmin {
-			userRole = database.RoleSuperAdmin
-			break
-		} else if roleName == database.RoleCompanyAdmin {
-			userRole = database.RoleCompanyAdmin
-		}
-	}
+	// The role this account is CREATED with.
+	//
+	// Shared with the Entra sync rather than decided here, because the two
+	// used to decide separately and both got it wrong the same way: neither
+	// had a viewer branch, so a viewer in the directory became somebody who
+	// could act. See database.RoleFromDirectoryNames for why the floor is
+	// viewer rather than user.
+	userRole := database.RoleFromDirectoryNames(roleNames)
 
 	// Create MongoDB user
 	dbUser := &database.User{
@@ -265,6 +263,30 @@ func (r *Reconciler) createUserFromKeycloak(kcUser *gocloak.User, realmName stri
 }
 
 // updateUserFromKeycloak updates MongoDB user from Keycloak user
+// updateUserFromKeycloak refreshes what Keycloak owns about an existing user.
+//
+// # The role is deliberately absent, and must stay absent
+//
+// MongoDB owns the portal role — api/roles.go says so where roles are
+// assigned, and this is the other half of that sentence. An administrator
+// promotes somebody here; a directory must not undo it on a timer, in the
+// background, with nothing in any screen to show that it happened.
+//
+// # Do not "fix" this by calling UpdateUser
+//
+// The assignments below write to the in-memory struct and then only
+// last_sync_at and updated_at are persisted, so a name or e-mail changed in
+// Keycloak does not currently reach Mongo. That is a real gap and it looks
+// like a one-line fix: swap UpdateUserSyncTime for store.UpdateUser.
+//
+// It is not. UpdateUser is a whole-document $set of this struct
+// (database/store.go:156), so it would write dbUser.Role back too — the
+// value this function read before anybody edited it. Every reconcile would
+// then quietly revert role changes made since the last one, which is exactly
+// the failure the paragraph above exists to prevent.
+//
+// The honest fix is a narrow update of just the directory-owned fields.
+// Until somebody writes one, the gap stays and is named here.
 func (r *Reconciler) updateUserFromKeycloak(kcUser *gocloak.User, dbUser *database.User) error {
 	dbUser.Email = getStringValue(kcUser.Email)
 	dbUser.FirstName = getStringValue(kcUser.FirstName)

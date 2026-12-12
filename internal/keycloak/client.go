@@ -9,7 +9,6 @@ import (
 
 	"github.com/Nerzal/gocloak/v13"
 	"github.com/vsay/vsay-auth/internal/config"
-	"github.com/vsay/vsay-auth/internal/models"
 	"go.uber.org/zap"
 )
 
@@ -88,11 +87,11 @@ func (kc *Client) CreateRealm(name, displayName string) (*gocloak.RealmRepresent
 		DisplayName: gocloak.StringP(displayName),
 		Enabled:     gocloak.BoolP(true),
 		// Enable user registration and email verification
-		RegistrationAllowed:  gocloak.BoolP(true),
+		RegistrationAllowed:         gocloak.BoolP(true),
 		RegistrationEmailAsUsername: gocloak.BoolP(false),
-		VerifyEmail:          gocloak.BoolP(true),
-		LoginWithEmailAllowed: gocloak.BoolP(false), // Only username login
-		DuplicateEmailsAllowed: gocloak.BoolP(true), // Allow same email across tenants
+		VerifyEmail:                 gocloak.BoolP(true),
+		LoginWithEmailAllowed:       gocloak.BoolP(false), // Only username login
+		DuplicateEmailsAllowed:      gocloak.BoolP(true),  // Allow same email across tenants
 	}
 
 	_, err := kc.client.CreateRealm(ctx, kc.token.AccessToken, realm)
@@ -449,39 +448,13 @@ func (kc *Client) CheckUsernameExists(username string) (bool, string, error) {
 	return false, "", nil
 }
 
-// ConvertToUser converts Keycloak user to our User model
-func ConvertToUser(kcUser *gocloak.User, realm string, roles []string) *models.User {
-	user := &models.User{
-		ID:            *kcUser.ID,
-		Username:      *kcUser.Username,
-		Email:         *kcUser.Email,
-		TenantID:      realm,
-		EmailVerified: *kcUser.EmailVerified,
-		Enabled:       *kcUser.Enabled,
-	}
-
-	if kcUser.FirstName != nil {
-		user.FirstName = *kcUser.FirstName
-	}
-	if kcUser.LastName != nil {
-		user.LastName = *kcUser.LastName
-	}
-
-	// Determine role (highest priority role)
-	for _, role := range roles {
-		if role == models.RoleSuperAdmin {
-			user.Role = models.RoleSuperAdmin
-			break
-		} else if role == models.RoleCompanyAdmin {
-			user.Role = models.RoleCompanyAdmin
-		} else if user.Role == "" {
-			user.Role = models.RoleUser
-		}
-	}
-
-	if user.Role == "" {
-		user.Role = models.RoleUser
-	}
-
-	return user
-}
+// ConvertToUser was removed.
+//
+// It built a models.User from a Keycloak record and picked a portal role from
+// the realm roles — defaulting to "user", with no viewer branch at all. It was
+// called from nowhere, so the bug never ran; it was left as a ready-made way
+// for the next person to reintroduce it.
+//
+// Keycloak does not decide the portal role. MongoDB owns it (api/roles.go
+// says so where roles are assigned), and the one place a directory's role
+// names are turned into a portal role is database.RoleFromDirectoryNames.

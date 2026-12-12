@@ -438,7 +438,57 @@ func (h *UsersHandler) GetMe(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, h.userResponse(user))
+	// What this person may actually do, resolved the same way the guard
+	// resolves it on every request.
+	//
+	// Sent only from /me, and only ever about the caller: the portal uses it
+	// to decide what to draw, and drawing a button somebody cannot press is
+	// the thing this replaces. It is NOT a security boundary — the gateway
+	// refuses the request whatever the browser believes — which is why it is
+	// safe to hand over and why the portal must not be the only thing saying
+	// no.
+	resolved := middleware.Resolve(user.TenantID, user.Role)
+
+	response := h.userResponse(user)
+	response["permissions"] = levelsAsStrings(resolved)
+	response["role_name"] = h.roleDisplayName(user.TenantID, user.Role)
+
+	c.JSON(http.StatusOK, response)
+}
+
+// levelsAsStrings is what the portal reads.
+//
+// Words rather than numbers, and a level of none left out entirely: a feature
+// that is absent is a feature the person does not have, which is the same
+// rule the stored roles follow.
+func levelsAsStrings(p middleware.Permissions) map[string]string {
+	out := make(map[string]string, len(p))
+	for feature, level := range p {
+		if level > middleware.LevelNone {
+			out[feature] = level.String()
+		}
+	}
+	return out
+}
+
+// roleDisplayName is what a person is shown their role is called.
+//
+// A role id is stored on the user and is a slug — "company_admin",
+// "approver". Showing it raw is how a screen comes to say "company_admin" at
+// somebody.
+func (h *UsersHandler) roleDisplayName(tenantID, roleID string) string {
+	// A stored row wins: editing a built-in may have renamed it, and a custom
+	// role has no definition in code to fall back on.
+	if role, err := h.store.GetRole(tenantID, roleID); err == nil && role != nil && role.Name != "" {
+		return role.Name
+	}
+	if b, ok := middleware.BuiltIn(roleID); ok {
+		return b.Name
+	}
+	// Last resort: the id. Not pretty, but a name is better missing than
+	// wrong, and this is the case where the role was deleted underneath
+	// somebody — which the empty permission set above already tells them.
+	return roleID
 }
 
 // Helper functions

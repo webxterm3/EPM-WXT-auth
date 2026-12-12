@@ -176,6 +176,34 @@ func (db *MongoDB) createIndexes(ctx context.Context) error {
 		return fmt.Errorf("failed to create api_keys indexes: %w", err)
 	}
 
+	// Roles. Looked up by (tenant, id) on the authorisation path of every
+	// request, so this one is not optional: without it, every call in the
+	// product does a collection scan.
+	//
+	// The _id is the role id and is unique on its own, but a role is scoped
+	// to an organisation — two tenants both having edited "company_admin"
+	// must be two rows. The compound index is what the queries actually use.
+	rolesCol := db.database.Collection(rolesCollection)
+	_, err = rolesCol.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "_id", Value: 1}},
+		},
+		{
+			Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "name", Value: 1}},
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("failed to create roles indexes: %w", err)
+	}
+
+	// users.role, for counting who holds a role before it is deleted.
+	_, err = usersCol.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "role", Value: 1}},
+	})
+	if err != nil {
+		return fmt.Errorf("failed to create users role index: %w", err)
+	}
+
 	db.logger.Info("MongoDB indexes created successfully")
 	return nil
 }

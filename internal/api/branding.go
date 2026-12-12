@@ -129,11 +129,24 @@ func (h *BrandingHandler) UpdateBranding(c *gin.Context) {
 		}
 	}
 
+	// An image arrives as a data URI and is stored here, in the database.
+	//
+	// An ordinary URL is still accepted and stored as one: an installation
+	// that genuinely wants an externally hosted logo can still paste a link.
+	// What no longer happens is the portal UPLOADING anywhere.
 	if req.LogoURL != nil {
-		cfg.LogoURL = *req.LogoURL
+		if err := applyBrandingImage(*req.LogoURL, "logo",
+			&cfg.LogoURL, &cfg.LogoData, &cfg.LogoType, &cfg.LogoHash); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Logo: " + err.Error()})
+			return
+		}
 	}
 	if req.FaviconURL != nil {
-		cfg.FaviconURL = *req.FaviconURL
+		if err := applyBrandingImage(*req.FaviconURL, "favicon",
+			&cfg.FaviconURL, &cfg.FaviconData, &cfg.FaviconType, &cfg.FaviconHash); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Favicon: " + err.Error()})
+			return
+		}
 	}
 	if req.NamePart1 != nil {
 		cfg.NamePart1 = *req.NamePart1
@@ -179,6 +192,13 @@ func (h *BrandingHandler) UpdateBranding(c *gin.Context) {
 // write route under the given /api group.
 func RegisterBrandingRoutes(r *gin.RouterGroup, handler *BrandingHandler, authMiddleware, superAdminMiddleware gin.HandlerFunc) {
 	r.GET("/branding", handler.GetBranding) // public — no auth
+
+	// The images themselves. Public for the same reason the branding is:
+	// they are on the sign-in page, before anybody has a session. Served
+	// from here rather than from object storage so an air-gapped
+	// installation needs no route out.
+	r.GET("/branding/logo", handler.GetBrandingLogo)
+	r.GET("/branding/favicon", handler.GetBrandingFavicon)
 
 	admin := r.Group("/admin")
 	admin.Use(authMiddleware)

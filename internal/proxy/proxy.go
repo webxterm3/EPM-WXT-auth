@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/vsay/vsay-auth/internal/middleware"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.uber.org/zap"
 )
@@ -115,6 +116,21 @@ func (p *Proxy) Handler() gin.HandlerFunc {
 		}
 		if role, exists := c.Get("role"); exists {
 			c.Request.Header.Set("X-User-Role", role.(string))
+
+			// What that role actually grants, resolved here so the backend
+			// does not have to reach a roles collection it has no access to.
+			// "feature:level,feature:level"; a feature that is absent is one
+			// this person does not have.
+			//
+			// The gateway has ALREADY refused anything the role does not
+			// allow by the time this is set — see middleware/guard.go. This
+			// is for the second lock on the other side, and for the handlers
+			// whose question is finer than a route can express: whether
+			// somebody may act on a machine they do not own.
+			if tenantID, ok := c.Get("tenant_id"); ok {
+				perms := middleware.Resolve(tenantID.(string), role.(string))
+				c.Request.Header.Set("X-User-Permissions", middleware.EncodeHeader(perms))
+			}
 		}
 		if machineRole, exists := c.Get("machine_role"); exists {
 			c.Request.Header.Set("X-Machine-Role", machineRole.(string))
@@ -355,6 +371,7 @@ func RegisterProxyRoutes(r *gin.RouterGroup, proxy *Proxy, authMiddleware gin.Ha
 	// account on any endpoint.
 	r.GET("/machines/:id/accounts", handlers...)
 	r.POST("/machines/:id/accounts/scan", handlers...)
+	r.POST("/machines/:id/device-info/scan", handlers...)
 	r.POST("/machines/:id/accounts", handlers...)
 	r.POST("/machines/:id/account-action", handlers...)
 	r.GET("/accounts", handlers...)

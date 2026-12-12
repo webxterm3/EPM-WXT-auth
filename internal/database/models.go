@@ -150,14 +150,47 @@ type OTPSession struct {
 // Mongo silently keeps the old value. That made "Reset to default" / removing a
 // logo or favicon look like it saved but never actually cleared the stored URL.
 type BrandingConfig struct {
-	ID                primitive.ObjectID `bson:"_id,omitempty" json:"id"`
-	LogoURL           string             `bson:"logo_url" json:"logo_url"`
-	FaviconURL        string             `bson:"favicon_url" json:"favicon_url"`
-	NamePart1         string             `bson:"name_part1" json:"name_part1"`
-	NamePart1Color    string             `bson:"name_part1_color" json:"name_part1_color"`
-	NamePart2         string             `bson:"name_part2" json:"name_part2"`
-	NamePart2Color    string             `bson:"name_part2_color" json:"name_part2_color"`
-	DefaultThemeColor string             `bson:"default_theme_color" json:"default_theme_color"`
+	ID primitive.ObjectID `bson:"_id,omitempty" json:"id"`
+	// LogoURL and FaviconURL are what the browser puts in an <img src>.
+	//
+	// When an image is stored here they point at this service's own
+	// /api/branding/logo and /favicon, with the content hash on the query
+	// string so the browser can cache them for ever and still pick up a
+	// change the moment one is made.
+	LogoURL    string `bson:"logo_url" json:"logo_url"`
+	FaviconURL string `bson:"favicon_url" json:"favicon_url"`
+
+	// The images themselves.
+	//
+	// In the database, not in object storage. Uploads used to go to
+	// Cloudinary, which made a customer's logo a publicly reachable URL on
+	// somebody else's service — and made the portal unusable in an
+	// air-gapped installation, where there is no route to it at all. A few
+	// hundred kilobytes in a document that is read once per page load and
+	// then served from a cacheable endpoint is the whole cost of removing
+	// that dependency.
+	//
+	// Kept out of JSON entirely: these are served as bytes by their own
+	// endpoints, and including them would put the image in every branding
+	// response on every page load.
+	//
+	// No omitempty on any of them, for the reason written above the struct:
+	// UpsertBranding is a whole-document $set, so a field marshalled away
+	// when empty is never written and Mongo silently keeps the old value.
+	// With omitempty, "remove the logo" would clear the URL and leave the
+	// IMAGE behind — the endpoint would go on serving a logo somebody had
+	// deleted.
+	LogoData          []byte `bson:"logo_data" json:"-"`
+	LogoType          string `bson:"logo_type" json:"-"`
+	LogoHash          string `bson:"logo_hash" json:"-"`
+	FaviconData       []byte `bson:"favicon_data" json:"-"`
+	FaviconType       string `bson:"favicon_type" json:"-"`
+	FaviconHash       string `bson:"favicon_hash" json:"-"`
+	NamePart1         string `bson:"name_part1" json:"name_part1"`
+	NamePart1Color    string `bson:"name_part1_color" json:"name_part1_color"`
+	NamePart2         string `bson:"name_part2" json:"name_part2"`
+	NamePart2Color    string `bson:"name_part2_color" json:"name_part2_color"`
+	DefaultThemeColor string `bson:"default_theme_color" json:"default_theme_color"`
 	// TerminalIdleTimeoutMinutes: how long (in minutes) a terminal session may
 	// sit idle before the frontend closes it and requires a new session. Purely
 	// a stored preference — the client alone reads and enforces it; there is no

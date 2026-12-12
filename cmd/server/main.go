@@ -22,6 +22,7 @@ import (
 	"github.com/vsay/vsay-auth/internal/keycloak"
 	_ "github.com/vsay/vsay-auth/internal/metrics"
 	"github.com/vsay/vsay-auth/internal/middleware"
+	"github.com/vsay/vsay-auth/internal/permissions"
 	"github.com/vsay/vsay-auth/internal/proxy"
 	"github.com/vsay/vsay-auth/internal/services"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -178,7 +179,16 @@ func main() {
 	// scoped to directory groups.
 	entraSyncer := entrasync.New(store, kcClient, logger)
 	entraSyncHandler := api.NewEntraSyncHandler(store, cfg, entraSyncer, logger)
-	rolesHandler := api.NewRolesHandler(store, kcClient, logger)
+	// What a role grants, resolved on the authorisation path of every request.
+	//
+	// Per request rather than from the token: the role is signed into a JWT
+	// that lives for a day, and a permission system that cannot revoke within
+	// a day is not one. The cache inside makes that affordable; a role write
+	// invalidates it so an edit lands on the very next request.
+	permissionService := permissions.New(store, logger)
+	middleware.SetPermissionResolver(permissionService.Resolve)
+
+	rolesHandler := api.NewRolesHandler(store, kcClient, logger, permissionService)
 	oidcHandler := api.NewOIDCHandler(store, cfg, jwtService, logger)
 	auditHandler := api.NewAuditHandler(store, logger)
 	brandingHandler := api.NewBrandingHandler(store, logger)
